@@ -3,7 +3,7 @@ from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfPower, Unit00OfEnergy
+from homeassistant.const import UnitOfPower, UnitOfEnergy
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from .const import DOMAIN
 import logging
