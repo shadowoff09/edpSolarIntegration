@@ -1,5 +1,10 @@
-from homeassistant.components.sensor import SensorEntity
-from homeassistant.const import UnitOfPower, UnitOfEnergy
+from homeassistant.components.sensor
+import ( 
+    SensorEntity,
+    SensorDeviceClass,
+    SensorStateClass,
+)
+from homeassistant.const import UnitOfPower, Unit00OfEnergy
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from .const import DOMAIN
 import logging
@@ -58,6 +63,8 @@ class EdpSolarBaseSensor(SensorEntity):
 
 class EdpSolarInstantPowerProducedSensor(EdpSolarBaseSensor):
     _attr_name = "Instant Power Produced"
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_state_class = SensorDeviceClass.MEASUREMENT
     _attr_native_unit_of_measurement = UnitOfPower.WATT
     _attr_icon = "mdi:solar-power"
     _attr_unique_id = "edp_solar_instant_power_produced"
@@ -71,6 +78,8 @@ class EdpSolarInstantPowerProducedSensor(EdpSolarBaseSensor):
 
 class EdpSolarInstantPowerConsumedSensor(EdpSolarBaseSensor):
     _attr_name = "Instant Power Consumed"
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_state_class = SensorDeviceClass.MEASUREMENT
     _attr_native_unit_of_measurement = UnitOfPower.WATT
     _attr_icon = "mdi:flash"
     _attr_unique_id = "edp_solar_instant_power_consumed"
@@ -84,6 +93,8 @@ class EdpSolarInstantPowerConsumedSensor(EdpSolarBaseSensor):
 
 class EdpSolarInstantPowerInjectedSensor(EdpSolarBaseSensor):
     _attr_name = "Instant Power Injected"
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_state_class = SensorDeviceClass.MEASUREMENT
     _attr_native_unit_of_measurement = UnitOfPower.WATT
     _attr_icon = "mdi:transmission-tower-export"
     _attr_unique_id = "edp_solar_instant_power_injected"
@@ -97,6 +108,8 @@ class EdpSolarInstantPowerInjectedSensor(EdpSolarBaseSensor):
 
 class EdpSolarInstantPowerFromGridSensor(EdpSolarBaseSensor):
     _attr_name = "Instant Power From Grid"
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_state_class = SensorDeviceClass.MEASUREMENT
     _attr_native_unit_of_measurement = UnitOfPower.WATT
     _attr_icon = "mdi:transmission-tower"
     _attr_unique_id = "edp_solar_instant_power_from_grid"
@@ -148,6 +161,8 @@ class EdpSolarUserIdSensor(EdpSolarBaseSensor):
 
 class EdpSolarEnergyConsumed(EdpSolarBaseSensor):
     _attr_name = "Energy Consumed"
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_state_class = SensorDeviceClass.TOTAL_INCREASING
     _attr_native_unit_of_measurement = UnitOfEnergy.WATT_HOUR
     _attr_icon = "mdi:flash"
     _attr_unique_id = "edp_solar_energy_consumed"
@@ -162,6 +177,8 @@ class EdpSolarEnergyConsumed(EdpSolarBaseSensor):
 
 class EdpSolarEnergyFromGrid(EdpSolarBaseSensor):
     _attr_name = "Energy From Grid"
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_state_class = SensorDeviceClass.TOTAL_INCREASING
     _attr_native_unit_of_measurement = UnitOfEnergy.WATT_HOUR
     _attr_icon = "mdi:transmission-tower"
     _attr_unique_id = "edp_solar_energy_from_grid"
@@ -176,6 +193,8 @@ class EdpSolarEnergyFromGrid(EdpSolarBaseSensor):
 
 class EdpSolarEnergyInjected(EdpSolarBaseSensor):
     _attr_name = "Energy Injected"
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_state_class = SensorDeviceClass.TOTAL_INCREASING
     _attr_native_unit_of_measurement = UnitOfEnergy.WATT_HOUR
     _attr_icon = "mdi:transmission-tower-export"
     _attr_unique_id = "edp_solar_energy_injected"
@@ -190,6 +209,8 @@ class EdpSolarEnergyInjected(EdpSolarBaseSensor):
 
 class EdpSolarEnergyProduced(EdpSolarBaseSensor):
     _attr_name = "Energy Produced"
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_state_class = SensorDeviceClass.TOTAL_INCREASING
     _attr_native_unit_of_measurement = UnitOfEnergy.WATT_HOUR
     _attr_icon = "mdi:solar-power"
     _attr_unique_id = "edp_solar_energy_produced"
