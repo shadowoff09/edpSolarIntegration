@@ -188,6 +188,14 @@ class EdpSolarApi:
                 self.secret_key = creds_response['Credentials']['SecretKey']
                 self.session_token = creds_response['Credentials']['SessionToken']
 
+            if self._mqtt_client:
+                self._mqtt_client.configureIAMCredentials(
+                    self.access_key,
+                    self.secret_key,
+                    self.session_token
+                )
+
+
             # Step 3: Get User ID
             user_response = cognito_idp.get_user(AccessToken=self.access_token)
             with self._lock:
@@ -260,7 +268,7 @@ class EdpSolarApi:
     async def periodic_cognito(self):
             while True:
                 print("Async task executed!")
-                await asyncio.sleep(3600)
+                await asyncio.sleep(self.experiation-100)
                 await self.hass.async_add_executor_job(self.auth)
         
     async def _async_retrieve_devices_and_modules(self):
