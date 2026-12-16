@@ -408,7 +408,7 @@ class EdpSolarApi:
                             "id": str(uuid.uuid4()),
                             "operationType": "realtime",
                             "messageType": "request",
-                            "data": {"timeout": 60}
+                            "data": {"timeout": 10}
                         }
                         topic = f'{device["type"]}/{device["deviceLocalId"]}/toDev/realtime'
                         _LOGGER.debug("Republishing message request MQTT")
@@ -431,7 +431,7 @@ class EdpSolarApi:
                         topic = f'{device["type"]}/{device["deviceLocalId"]}/toDev/realtime'
                         _LOGGER.debug("Republishing message request MQTT")
                         self._mqtt_client.publish(topic, json.dumps(activate_msg), 1)
-                await asyncio.sleep(60)
+                await asyncio.sleep(10)
 
     async def async_authenticate_and_subscribe(self):
         """Main entrypoint: runs all blocking code in executor."""
