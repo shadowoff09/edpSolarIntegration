@@ -415,7 +415,7 @@ class EdpSolarApi:
                         self._mqtt_client.publish(topic, json.dumps(activate_msg), 1)
                     self.mqttRefresh += 1
                 except:
-                    _LOGGER.critical("Error detected, disconnecting & reconnecting MQTT")
+                    _LOGGER.critical("Error detected, disconnecting & reconnecting MQTT: %s", err, exc_info=True)
                     await self.hass.async_add_executor_job(self._mqtt_client.disconnect)
                     await self.hass.async_add_executor_job(self._setup_mqtt)
                     await self.hass.async_add_executor_job(self.subscribeToTopics)
