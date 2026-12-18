@@ -382,28 +382,28 @@ class EdpSolarApi:
                             self.hass.loop
                         )
     def subscribeToTopics(self):        
-            # Subscribe to all device topics
-            for device in self.available_devices.values():            
-                for topic_type in ["fromDev/realtime", "fromDev/module/changed"]:
-                    topic = f'{device["type"]}/{device["deviceLocalId"]}/{topic_type}'
-                    self._mqtt_client.subscribe(topic, 1, self.custom_callback)
-                    self._mqtt_client.subscribe(topic, 0, self.custom_callback)
+        # Subscribe to all device topics once with QoS 1
+        for device in self.available_devices.values():            
+            for topic_type in ["fromDev/realtime", "fromDev/module/changed"]:
+                topic = f'{device["type"]}/{device["deviceLocalId"]}/{topic_type}'
+                self._mqtt_client.subscribe(topic, 1, self.custom_callback)
 
     async def periodic_task(self):
-            while True:
-                try:
-                    #MQTT was disconnecting after about 1 day via web socket handshake failure
-                    #refresh period is set to 20 hours, it will disconnect a reconnect to avoid drops
-                    #and re-subscribe to topic
-                    if self.mqttRefresh == self.mqqtRefreshPeriod:
-                        _LOGGER.debug("Disconnecting MQTT")
-                        await self.hass.async_add_executor_job(self._mqtt_client.disconnect)
-                        _LOGGER.debug("Reconnecting MQTT")
-                        await self.hass.async_add_executor_job(self._setup_mqtt)
-                        await self.hass.async_add_executor_job(self.subscribeToTopics)
-                        self.mqttRefresh = 0
-                    # Activate real-time data for all devices
-                    for device in self.available_devices.values():
+        while True:
+            try:
+                #MQTT was disconnecting after about 1 day via web socket handshake failure
+                #refresh period is set to 20 hours, it will disconnect a reconnect to avoid drops
+                #and re-subscribe to topic
+                if self.mqttRefresh == self.mqqtRefreshPeriod:
+                    _LOGGER.debug("Disconnecting MQTT")
+                    await self.hass.async_add_executor_job(self._mqtt_client.disconnect)
+                    _LOGGER.debug("Reconnecting MQTT")
+                    await self.hass.async_add_executor_job(self._setup_mqtt)
+                    await self.hass.async_add_executor_job(self.subscribeToTopics)
+                    self.mqttRefresh = 0
+                # Activate real-time data for each device individually
+                for device in self.available_devices.values():
+                    try:
                         activate_msg = {
                             "id": str(uuid.uuid4()),
                             "operationType": "realtime",
@@ -411,27 +411,18 @@ class EdpSolarApi:
                             "data": {"timeout": 10}
                         }
                         topic = f'{device["type"]}/{device["deviceLocalId"]}/toDev/realtime'
-                        _LOGGER.debug("Republishing message request MQTT")
+                        _LOGGER.debug("Republishing message request MQTT to %s", topic)
                         self._mqtt_client.publish(topic, json.dumps(activate_msg), 1)
-                    self.mqttRefresh += 1
-                except:
-                    _LOGGER.critical("Error detected, disconnecting & reconnecting MQTT: %s", err, exc_info=True)
-                    await self.hass.async_add_executor_job(self._mqtt_client.disconnect)
-                    await self.hass.async_add_executor_job(self._setup_mqtt)
-                    await self.hass.async_add_executor_job(self.subscribeToTopics)
-                    self.mqttRefresh = 0
-                    # Activate real-time data for all devices
-                    for device in self.available_devices.values():
-                        activate_msg = {
-                            "id": str(uuid.uuid4()),
-                            "operationType": "realtime",
-                            "messageType": "request",
-                            "data": {"timeout": 60}
-                        }
-                        topic = f'{device["type"]}/{device["deviceLocalId"]}/toDev/realtime'
-                        _LOGGER.debug("Republishing message request MQTT")
-                        self._mqtt_client.publish(topic, json.dumps(activate_msg), 1)
-                await asyncio.sleep(10)
+                    except Exception as dev_err:
+                        _LOGGER.warning("Could not reach device %s: %s", device.get("deviceLocalId"), dev_err)
+                self.mqttRefresh += 1
+            except Exception as err:
+                _LOGGER.critical("General MQTT error: %s", err, exc_info=True)
+                await self.hass.async_add_executor_job(self._mqtt_client.disconnect)
+                await self.hass.async_add_executor_job(self._setup_mqtt)
+                await self.hass.async_add_executor_job(self.subscribeToTopics)
+                self.mqttRefresh = 0
+            await asyncio.sleep(10)
 
     async def async_authenticate_and_subscribe(self):
         """Main entrypoint: runs all blocking code in executor."""
