@@ -39,19 +39,28 @@ class EdpSolarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class EdpSolarOptionsFlowHandler(config_entries.OptionsFlow):
     """Handle options flow for EDP Solar."""
 
-    def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
+    def __init__(self, config_entry=None) -> None:
         """Initialize options flow."""
-        self.config_entry = config_entry
+        if config_entry is not None:
+            self._config_entry = config_entry
+
+    @property
+    def _entry(self):
+        """Return the config entry, supporting both modern and legacy HA Core."""
+        return getattr(self, "config_entry", getattr(self, "_config_entry", None))
 
     async def async_step_init(self, user_input=None):
         """Manage the options."""
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
 
-        current_stale_timeout = self.config_entry.options.get(
-            CONF_STALE_TIMEOUT,
-            self.config_entry.data.get(CONF_STALE_TIMEOUT, DEFAULT_STALE_TIMEOUT),
-        )
+        entry = self._entry
+        current_stale_timeout = DEFAULT_STALE_TIMEOUT
+        if entry:
+            current_stale_timeout = entry.options.get(
+                CONF_STALE_TIMEOUT,
+                entry.data.get(CONF_STALE_TIMEOUT, DEFAULT_STALE_TIMEOUT),
+            )
 
         return self.async_show_form(
             step_id="init",
