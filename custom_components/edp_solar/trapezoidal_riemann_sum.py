@@ -1,22 +1,34 @@
 import logging
 
 _LOGGER = logging.getLogger(__name__)
+
 class TrapezoidalRiemannSum:
     def __init__(self):
         self.last_timestamp = None
         self.last_value = None
         self.sum = 0.0
 
-    def add_point(self, timestamp, value):
+    def add_point(self, timestamp, value, max_interval=None):
         """
         Feed a new point (timestamp, value) to the Riemann sum calculator.
         The first point initializes the state; area is only calculated from the second point onward.
+        If max_interval is provided and (timestamp - last_timestamp) exceeds it,
+        no area is integrated over the gap (preventing phantom energy accumulation
+        during extended offline periods).
         Returns the current sum.
         """
         if self.last_timestamp is not None and self.last_value is not None:
             delta_t = timestamp - self.last_timestamp
-            area = 0.5 * (self.last_value + value) * delta_t
-            self.sum += area
+            if delta_t > 0:
+                if max_interval is None or delta_t <= max_interval:
+                    area = 0.5 * (self.last_value + value) * delta_t
+                    self.sum += area
+                else:
+                    _LOGGER.debug(
+                        "Riemann sum: delta_t (%.1fs) exceeded max_interval (%ss). Gap not integrated.",
+                        delta_t,
+                        max_interval,
+                    )
         # Update last point for next call
         self.last_timestamp = timestamp
         self.last_value = value
@@ -40,4 +52,4 @@ class TrapezoidalRiemannSum:
         """
         Return the last timestamp and value as a tuple.
         """
-        return (self.last_timestamp, self.last_value) 
+        return (self.last_timestamp, self.last_value)

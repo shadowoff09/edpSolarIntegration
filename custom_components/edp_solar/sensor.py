@@ -3,9 +3,10 @@ from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfPower, UnitOfEnergy
+from homeassistant.const import UnitOfPower, UnitOfEnergy, EntityCategory
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from .const import DOMAIN
+from .devices_enum import DeviceConfig
 import logging
 
 _LOGGER = logging.getLogger(__name__)
@@ -21,6 +22,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
         EdpSolarInstantPowerConsumedSensor(api, entry.entry_id),
         EdpSolarInstantPowerFromGridSensor(api, entry.entry_id),
         EdpSolarInstantPowerInjectedSensor(api, entry.entry_id),
+        EdpSolarProductionMeterStatusSensor(api, entry.entry_id),
+        EdpSolarGridMeterStatusSensor(api, entry.entry_id),
         EdpSolarAvailableDeviceIdsSensor(api, entry.entry_id),
         EdpSolarHouseIdSensor(api, entry.entry_id),
         EdpSolarUserIdSensor(api, entry.entry_id),
@@ -75,6 +78,14 @@ class EdpSolarInstantPowerProducedSensor(EdpSolarBaseSensor):
     def native_value(self):
         return self.api.get_values().get("instant_power_produced")
 
+    @property
+    def extra_state_attributes(self):
+        values = self.api.get_values()
+        return {
+            "status": values.get("production_status"),
+            "last_seen": values.get("production_last_seen"),
+        }
+
 class EdpSolarInstantPowerConsumedSensor(EdpSolarBaseSensor):
     _attr_name = "Instant Power Consumed"
     _attr_device_class = SensorDeviceClass.POWER
@@ -105,6 +116,14 @@ class EdpSolarInstantPowerInjectedSensor(EdpSolarBaseSensor):
     def native_value(self):
         return self.api.get_values().get("instant_power_injected")
 
+    @property
+    def extra_state_attributes(self):
+        values = self.api.get_values()
+        return {
+            "status": values.get("grid_status"),
+            "last_seen": values.get("grid_last_seen"),
+        }
+
 class EdpSolarInstantPowerFromGridSensor(EdpSolarBaseSensor):
     _attr_name = "Instant Power From Grid"
     _attr_device_class = SensorDeviceClass.POWER
@@ -119,6 +138,14 @@ class EdpSolarInstantPowerFromGridSensor(EdpSolarBaseSensor):
     @property
     def native_value(self):
         return self.api.get_values().get("instant_power_from_grid")
+
+    @property
+    def extra_state_attributes(self):
+        values = self.api.get_values()
+        return {
+            "status": values.get("grid_status"),
+            "last_seen": values.get("grid_last_seen"),
+        }
 
 class EdpSolarAvailableDeviceIdsSensor(EdpSolarBaseSensor):
     _attr_name = "Available Device Ids"
@@ -221,3 +248,67 @@ class EdpSolarEnergyProduced(EdpSolarBaseSensor):
     def native_value(self):
         ws = self.api.get_values().get("energy_produced")
         return ws / 3600 if ws is not None else None  # Convert to Wh if desired
+
+class EdpSolarProductionMeterStatusSensor(EdpSolarBaseSensor):
+    _attr_name = "Production Meter Status"
+    _attr_icon = "mdi:solar-panel-large"
+    _attr_unique_id = "edp_solar_production_meter_status"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, api, entry_id):
+        super().__init__(api, entry_id)
+
+    @property
+    def native_value(self):
+        return self.api.get_values().get("production_status")
+
+    @property
+    def icon(self):
+        return "mdi:solar-power" if self.native_value == "online" else "mdi:solar-power-variant-outline"
+
+    @property
+    def extra_state_attributes(self):
+        values = self.api.get_values()
+        prod_device = None
+        for dev in values.get("available_devices", {}).values():
+            if dev.get("device_type") == DeviceConfig.PRODUCTION.name:
+                prod_device = dev
+                break
+
+        return {
+            "last_seen": values.get("production_last_seen"),
+            "device_local_id": prod_device.get("deviceLocalId") if prod_device else None,
+            "serial_number": prod_device.get("serialNumber") if prod_device else None,
+        }
+
+class EdpSolarGridMeterStatusSensor(EdpSolarBaseSensor):
+    _attr_name = "Grid Meter Status"
+    _attr_icon = "mdi:transmission-tower"
+    _attr_unique_id = "edp_solar_grid_meter_status"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, api, entry_id):
+        super().__init__(api, entry_id)
+
+    @property
+    def native_value(self):
+        return self.api.get_values().get("grid_status")
+
+    @property
+    def icon(self):
+        return "mdi:transmission-tower" if self.native_value == "online" else "mdi:transmission-tower-off"
+
+    @property
+    def extra_state_attributes(self):
+        values = self.api.get_values()
+        grid_device = None
+        for dev in values.get("available_devices", {}).values():
+            if dev.get("device_type") == DeviceConfig.GRID.name:
+                grid_device = dev
+                break
+
+        return {
+            "last_seen": values.get("grid_last_seen"),
+            "device_local_id": grid_device.get("deviceLocalId") if grid_device else None,
+            "serial_number": grid_device.get("serialNumber") if grid_device else None,
+        }
