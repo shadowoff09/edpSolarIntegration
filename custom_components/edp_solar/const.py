@@ -1,4 +1,7 @@
 DOMAIN = "edp_solar"
+CONF_STALE_TIMEOUT = "stale_timeout"
+DEFAULT_STALE_TIMEOUT = 45
+
 # Configurations for EDP Solar server access
 REGION = "eu-west-1"
 USER_POOL_ID = "eu-west-1_7qre3K7aN"
