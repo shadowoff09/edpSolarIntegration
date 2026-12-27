@@ -91,6 +91,7 @@ class EdpSolarApi:
         self.session_token = None
         self.expiration = None
         self.experiation = None  # Backwards compatibility typo
+        self._credentials_expire_at = None
 
         self._background_tasks = []
 
@@ -208,6 +209,7 @@ class EdpSolarApi:
             self.device_group_key = auth_response["AuthenticationResult"]["NewDeviceMetadata"]["DeviceGroupKey"]
             self.expiration = auth_response["AuthenticationResult"]["ExpiresIn"]
             self.experiation = self.expiration
+            self.set_credentials_expiration(self.expiration)
 
         device_secret_verifier = EdpSolarApi.generate_device_secret_verifier(
             self.username,
@@ -323,12 +325,34 @@ class EdpSolarApi:
                 self.access_key, self.secret_key, self.session_token
             )
 
+    def set_credentials_expiration(self, expires_in, current_time=None):
+        """Record the absolute timestamp when current AWS credentials expire."""
+        if expires_in is None:
+            return
+        now = time.time() if current_time is None else current_time
+        self._credentials_expire_at = float(now) + float(expires_in)
+
+    def is_credentials_expired(self, current_time=None, margin=300):
+        """Check if AWS credentials are close to expiration or already expired."""
+        if self._credentials_expire_at is None:
+            return False
+        now = time.time() if current_time is None else current_time
+        return (self._credentials_expire_at - float(now)) <= float(margin)
+
     async def periodic_cognito(self):
         """Periodically refresh Cognito credentials before token expiration."""
         while not self._stop_event.is_set():
             try:
-                sleep_seconds = (self.expiration - 100) if (self.expiration and self.expiration > 100) else 3500
-                _LOGGER.debug("Cognito refresh sleeping for %s seconds", sleep_seconds)
+                now = time.time()
+                if self._credentials_expire_at is not None:
+                    # Target refresh 300 seconds (5 min) before expiration
+                    sleep_seconds = self._credentials_expire_at - now - 300
+                    # Bound sleep between 1s and 3500s
+                    sleep_seconds = max(1.0, min(sleep_seconds, 3500.0))
+                else:
+                    sleep_seconds = 3500.0
+
+                _LOGGER.debug("Cognito refresh sleeping for %.1f seconds", sleep_seconds)
                 await asyncio.sleep(sleep_seconds)
                 if self._stop_event.is_set():
                     break
@@ -337,7 +361,8 @@ class EdpSolarApi:
                 break
             except Exception as e:
                 _LOGGER.error("Error refreshing Cognito credentials: %s", e)
-                await asyncio.sleep(60)
+                # Retry in 30 seconds after an error
+                await asyncio.sleep(30)
 
     async def _async_retrieve_devices_and_modules(self):
         """Fetch houses, devices, and module metadata from EDP Cloud REST API."""
@@ -445,15 +470,45 @@ class EdpSolarApi:
     def custom_disconnect_callback(self, client, userdata, rc):
         """Handle MQTT disconnection."""
         _LOGGER.debug("Disconnected from AWS IoT Core with result code: %s", rc)
-        if rc != 0 and self._mqtt_client and not self._stop_event.is_set():
-            _LOGGER.debug("Unexpected disconnect. Attempting to reconnect...")
-            try:
-                self._mqtt_client.configureIAMCredentials(
-                    self.access_key, self.secret_key, self.session_token
+        if rc != 0 and not self._stop_event.is_set():
+            _LOGGER.debug("Unexpected disconnect. Scheduling reactive reconnection...")
+            if self.hass and hasattr(self.hass, "loop") and self.hass.loop.is_running():
+                self.hass.loop.call_soon_threadsafe(
+                    lambda: self.hass.async_create_task(self.async_reconnect_mqtt())
                 )
-                self._mqtt_client.connect()
-            except Exception as e:
-                _LOGGER.error("Reconnection attempt failed: %s", e)
+
+    async def async_reconnect_mqtt(self):
+        """Re-authenticate if tokens expired and reconnect to AWS IoT Core."""
+        if self._stop_event.is_set():
+            return
+        _LOGGER.info("Initiating MQTT reconnection to AWS IoT Core...")
+        try:
+            # Check if credentials are near expiration or expired
+            if self.is_credentials_expired(margin=60):
+                _LOGGER.info("Credentials expired or expiring soon; refreshing auth before reconnecting...")
+                await self.hass.async_add_executor_job(self.auth)
+
+            if self._mqtt_client:
+                try:
+                    await self.hass.async_add_executor_job(self._mqtt_client.disconnect)
+                except Exception:
+                    pass
+
+            with self._lock:
+                access_key = self.access_key
+                secret_key = self.secret_key
+                session_token = self.session_token
+
+            if self._mqtt_client:
+                self._mqtt_client.configureIAMCredentials(access_key, secret_key, session_token)
+                await self.hass.async_add_executor_job(self._mqtt_client.connect)
+                await self.hass.async_add_executor_job(self.subscribeToTopics)
+            else:
+                await self.hass.async_add_executor_job(self._setup_mqtt)
+                await self.hass.async_add_executor_job(self.subscribeToTopics)
+            _LOGGER.info("Successfully reconnected to AWS IoT MQTT.")
+        except Exception as e:
+            _LOGGER.error("MQTT reconnection failed: %s", e)
 
     def _setup_mqtt(self):
         """Configure and connect to AWS IoT MQTT broker."""
@@ -463,7 +518,12 @@ class EdpSolarApi:
         mqtt_client = AWSIoTMQTTClient(str(uuid.uuid4()), useWebsocket=True)
         mqtt_client.configureEndpoint(IOT_HOST, 443)
         mqtt_client.configureCredentials(ca_path)
-        mqtt_client.configureIAMCredentials(self.access_key, self.secret_key, self.session_token)
+        with self._lock:
+            access_key = self.access_key
+            secret_key = self.secret_key
+            session_token = self.session_token
+        mqtt_client.configureIAMCredentials(access_key, secret_key, session_token)
+        mqtt_client.onDisconnect = self.custom_disconnect_callback
         mqtt_client.connect()
         self._mqtt_client = mqtt_client
 
@@ -688,15 +748,7 @@ class EdpSolarApi:
                 # 1. Staleness watchdog: reset any timed out meters to 0 W and notify HA
                 await self.async_check_staleness()
 
-                # 2. MQTT refresh period check
-                if self.mqttRefresh >= self.mqttRefreshPeriod:
-                    _LOGGER.debug("Disconnecting and reconnecting MQTT (periodic refresh)")
-                    await self.hass.async_add_executor_job(self._mqtt_client.disconnect)
-                    await self.hass.async_add_executor_job(self._setup_mqtt)
-                    await self.hass.async_add_executor_job(self.subscribeToTopics)
-                    self.mqttRefresh = 0
-
-                # 3. Publish real-time activation request to each device
+                # 2. Publish real-time activation request to each device
                 with self._lock:
                     devices = list(self.available_devices.values())
 
@@ -715,20 +767,14 @@ class EdpSolarApi:
                     except Exception as dev_err:
                         _LOGGER.warning("Could not reach device %s: %s", device.get("deviceLocalId"), dev_err)
 
-                self.mqttRefresh += 1
-
             except asyncio.CancelledError:
                 break
             except Exception as err:
                 _LOGGER.critical("General MQTT error in periodic_task: %s", err, exc_info=True)
                 try:
-                    if self._mqtt_client:
-                        await self.hass.async_add_executor_job(self._mqtt_client.disconnect)
-                    await self.hass.async_add_executor_job(self._setup_mqtt)
-                    await self.hass.async_add_executor_job(self.subscribeToTopics)
+                    await self.async_reconnect_mqtt()
                 except Exception as reconnect_err:
                     _LOGGER.error("Failed to recover MQTT connection: %s", reconnect_err)
-                self.mqttRefresh = 0
 
             await asyncio.sleep(10)
 
