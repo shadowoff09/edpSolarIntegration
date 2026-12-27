@@ -40,6 +40,14 @@ class TrapezoidalRiemannSum:
         """
         return self.sum
 
+    def set_initial_sum(self, initial_sum: float):
+        """
+        Set the initial accumulated Riemann sum (used for state restoration on restart).
+        Only updates if current sum is 0.0 to prevent overwriting active accumulation.
+        """
+        if self.sum == 0.0 and initial_sum is not None:
+            self.sum = float(initial_sum)
+
     def reset(self):
         """
         Reset the Riemann sum calculator to its initial state.

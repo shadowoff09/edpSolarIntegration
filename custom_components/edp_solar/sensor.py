@@ -5,6 +5,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import UnitOfPower, UnitOfEnergy, EntityCategory
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.restore_state import RestoreEntity
 from .const import DOMAIN
 from .devices_enum import DeviceConfig
 import logging
@@ -185,69 +186,74 @@ class EdpSolarUserIdSensor(EdpSolarBaseSensor):
     def native_value(self):
         return self.api.get_values().get("user_id")
 
-class EdpSolarEnergyConsumed(EdpSolarBaseSensor):
-    _attr_name = "Energy Consumed"
+class EdpSolarEnergyBaseSensor(EdpSolarBaseSensor, RestoreEntity):
+    """Base class for energy sensors with state restoration."""
     _attr_device_class = SensorDeviceClass.ENERGY
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
     _attr_native_unit_of_measurement = UnitOfEnergy.WATT_HOUR
+
+    def __init__(self, api, entry_id, energy_key, riemann_attr):
+        super().__init__(api, entry_id)
+        self._energy_key = energy_key
+        self._riemann_attr = riemann_attr
+
+    async def async_added_to_hass(self):
+        """Restore previous state on restart."""
+        await super().async_added_to_hass()
+        last_state = await self.async_get_last_state()
+        if last_state and last_state.state not in (None, "unknown", "unavailable"):
+            try:
+                # State in HA is stored in Wh; Riemann sum uses Ws (1 Wh = 3600 Ws)
+                restored_wh = float(last_state.state)
+                restored_ws = restored_wh * 3600.0
+                riemann_sum = getattr(self.api, self._riemann_attr, None)
+                if riemann_sum:
+                    riemann_sum.set_initial_sum(restored_ws)
+                    _LOGGER.info(
+                        "Restored energy for %s: %.2f Wh (%.1f Ws)",
+                        getattr(self, "entity_id", self._attr_name),
+                        restored_wh,
+                        restored_ws,
+                    )
+            except (ValueError, TypeError) as err:
+                _LOGGER.warning("Could not restore previous state for %s: %s", self._attr_name, err)
+
+    @property
+    def native_value(self):
+        ws = self.api.get_values().get(self._energy_key)
+        return ws / 3600 if ws is not None else None
+
+class EdpSolarEnergyConsumed(EdpSolarEnergyBaseSensor):
+    _attr_name = "Energy Consumed"
     _attr_icon = "mdi:flash"
     _attr_unique_id = "edp_solar_energy_consumed"
 
     def __init__(self, api, entry_id):
-        super().__init__(api, entry_id)
+        super().__init__(api, entry_id, "energy_consumed", "energy_consumed")
 
-    @property
-    def native_value(self):
-        ws = self.api.get_values().get("energy_consumed")
-        return ws / 3600 if ws is not None else None  # Convert to Wh if desired
-
-class EdpSolarEnergyFromGrid(EdpSolarBaseSensor):
+class EdpSolarEnergyFromGrid(EdpSolarEnergyBaseSensor):
     _attr_name = "Energy From Grid"
-    _attr_device_class = SensorDeviceClass.ENERGY
-    _attr_state_class = SensorStateClass.TOTAL_INCREASING
-    _attr_native_unit_of_measurement = UnitOfEnergy.WATT_HOUR
     _attr_icon = "mdi:transmission-tower"
     _attr_unique_id = "edp_solar_energy_from_grid"
 
     def __init__(self, api, entry_id):
-        super().__init__(api, entry_id)
+        super().__init__(api, entry_id, "energy_from_grid", "energy_from_grid")
 
-    @property
-    def native_value(self):
-        ws = self.api.get_values().get("energy_from_grid")
-        return ws / 3600 if ws is not None else None  # Convert to Wh if desired
-
-class EdpSolarEnergyInjected(EdpSolarBaseSensor):
+class EdpSolarEnergyInjected(EdpSolarEnergyBaseSensor):
     _attr_name = "Energy Injected"
-    _attr_device_class = SensorDeviceClass.ENERGY
-    _attr_state_class = SensorStateClass.TOTAL_INCREASING
-    _attr_native_unit_of_measurement = UnitOfEnergy.WATT_HOUR
     _attr_icon = "mdi:transmission-tower-export"
     _attr_unique_id = "edp_solar_energy_injected"
 
     def __init__(self, api, entry_id):
-        super().__init__(api, entry_id)
+        super().__init__(api, entry_id, "energy_injected", "energy_injected")
 
-    @property
-    def native_value(self):
-        ws = self.api.get_values().get("energy_injected")
-        return ws / 3600 if ws is not None else None  # Convert to Wh if desired
-
-class EdpSolarEnergyProduced(EdpSolarBaseSensor):
+class EdpSolarEnergyProduced(EdpSolarEnergyBaseSensor):
     _attr_name = "Energy Produced"
-    _attr_device_class = SensorDeviceClass.ENERGY
-    _attr_state_class = SensorStateClass.TOTAL_INCREASING
-    _attr_native_unit_of_measurement = UnitOfEnergy.WATT_HOUR
     _attr_icon = "mdi:solar-power"
     _attr_unique_id = "edp_solar_energy_produced"
 
     def __init__(self, api, entry_id):
-        super().__init__(api, entry_id)
-
-    @property
-    def native_value(self):
-        ws = self.api.get_values().get("energy_produced")
-        return ws / 3600 if ws is not None else None  # Convert to Wh if desired
+        super().__init__(api, entry_id, "energy_produced", "energy_produced")
 
 class EdpSolarProductionMeterStatusSensor(EdpSolarBaseSensor):
     _attr_name = "Production Meter Status"
