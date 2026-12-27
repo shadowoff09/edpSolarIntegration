@@ -13,7 +13,6 @@ import time
 import uuid
 
 import boto3
-import requests
 from AWSIoTPythonSDK.MQTTLib import AWSIoTMQTTClient
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from warrant.aws_srp import (
@@ -43,10 +42,11 @@ DEFAULT_STALE_TIMEOUT = 45.0  # seconds without telemetry before setting power t
 
 
 class EdpSolarApi:
-    def __init__(self, username, password, hass=None, stale_timeout=DEFAULT_STALE_TIMEOUT):
+    def __init__(self, username, password, hass=None, stale_timeout=DEFAULT_STALE_TIMEOUT, session=None):
         self.username = username
         self.password = password
         self.hass = hass
+        self.session = session
         self.stale_timeout = float(stale_timeout)
         self._lock = threading.Lock()
         self._mqtt_client = None
@@ -342,7 +342,6 @@ class EdpSolarApi:
     async def _async_retrieve_devices_and_modules(self):
         """Fetch houses, devices, and module metadata from EDP Cloud REST API."""
         _LOGGER.debug("Retrieving Houses")
-        loop = asyncio.get_running_loop()
         headers = {
             "Accept-Encoding": "gzip",
             "Authorization": self.id_token,
@@ -352,30 +351,43 @@ class EdpSolarApi:
             "User-Agent": "okhttp/5.0.0-alpha.14",
         }
 
-        # Step 4: Get House ID
-        url = "https://uiapi.emcp.edp.com/equipment/houses"
-        response = await loop.run_in_executor(
-            None, functools.partial(requests.get, url, headers=headers)
-        )
-        house = response.json()
-        house_id = house["houses"][0]["houseId"]
+        # Resolve session: prefer injected session, then async_get_clientsession, or fallback to aiohttp.ClientSession
+        session = self.session
+        close_session = False
+        if session is None:
+            if self.hass:
+                try:
+                    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+                    session = async_get_clientsession(self.hass)
+                except Exception:
+                    session = None
+            if session is None:
+                import aiohttp
+                session = aiohttp.ClientSession()
+                close_session = True
 
-        # Step 5: Get Devices and Modules
-        _LOGGER.debug("Retrieving Devices")
-        url = f"https://uiapi.emcp.edp.com/equipment/houses/{house_id}/device"
-        devices_response = await loop.run_in_executor(
-            None, functools.partial(requests.get, url, headers=headers)
-        )
-        devices = devices_response.json()
+        try:
+            # Step 4: Get House ID
+            url = "https://uiapi.emcp.edp.com/equipment/houses"
+            async with session.get(url, headers=headers) as resp:
+                house = await resp.json()
+            house_id = house["houses"][0]["houseId"]
 
-        device_ids = [device["deviceLocalId"] for device in devices]
+            # Step 5: Get Devices and Modules
+            _LOGGER.debug("Retrieving Devices")
+            url = f"https://uiapi.emcp.edp.com/equipment/houses/{house_id}/device"
+            async with session.get(url, headers=headers) as resp:
+                devices = await resp.json()
 
-        url = f"https://uiapi.emcp.edp.com/equipment/houses/{house_id}/modules"
-        modules_response = await loop.run_in_executor(
-            None, functools.partial(requests.get, url, headers=headers)
-        )
-        modules = modules_response.json()
-        module_map = {module["deviceId"]: module for module in modules.get("Modules", [])}
+            device_ids = [device["deviceLocalId"] for device in devices]
+
+            url = f"https://uiapi.emcp.edp.com/equipment/houses/{house_id}/modules"
+            async with session.get(url, headers=headers) as resp:
+                modules = await resp.json()
+            module_map = {module["deviceId"]: module for module in modules.get("Modules", [])}
+        finally:
+            if close_session and session is not None:
+                await session.close()
 
         available_devices = {}
         prod_status = "offline"

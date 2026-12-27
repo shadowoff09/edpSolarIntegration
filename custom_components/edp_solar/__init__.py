@@ -24,7 +24,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _LOGGER.debug("Starting EDP Solar Integration")
     session = async_get_clientsession(hass)    
     # Create and start the API
-    api = EdpSolarApi(entry.data["username"], entry.data["password"], hass)
+    api = EdpSolarApi(
+        entry.data["username"],
+        entry.data["password"],
+        hass,
+        session=session,
+    )
     api.start()
     # Store config entry data if needed
     hass.data.setdefault(DOMAIN, {})
