@@ -55,6 +55,38 @@ class EdpSolarBaseSensor(SensorEntity):
     def should_poll(self):
         return False  # Data is pushed via MQTT
 
+    def _get_meter_device(self, device_type):
+        """Helper to find metadata for a specific meter type."""
+        values = self.api.get_values()
+        for dev in values.get("available_devices", {}).values():
+            if dev.get("device_type") == device_type:
+                return dev
+        return None
+
+    def _production_meter_device_info(self):
+        dev = self._get_meter_device(DeviceConfig.PRODUCTION.name)
+        serial = dev.get("serialNumber") if dev else None
+        return {
+            "identifiers": {(DOMAIN, f"{self._entry_id}_production")},
+            "name": "EDP Solar Production Meter",
+            "manufacturer": "EDP",
+            "model": "EDP Solar Production Meter",
+            "serial_number": serial,
+            "via_device": (DOMAIN, self._entry_id),
+        }
+
+    def _grid_meter_device_info(self):
+        dev = self._get_meter_device(DeviceConfig.GRID.name)
+        serial = dev.get("serialNumber") if dev else None
+        return {
+            "identifiers": {(DOMAIN, f"{self._entry_id}_grid")},
+            "name": "EDP Solar Grid Meter",
+            "manufacturer": "EDP",
+            "model": "EDP Solar Grid Meter",
+            "serial_number": serial,
+            "via_device": (DOMAIN, self._entry_id),
+        }
+
     @property
     def device_info(self):
         return {
@@ -74,6 +106,10 @@ class EdpSolarInstantPowerProducedSensor(EdpSolarBaseSensor):
 
     def __init__(self, api, entry_id):
         super().__init__(api, entry_id)
+
+    @property
+    def device_info(self):
+        return self._production_meter_device_info()
 
     @property
     def native_value(self):
@@ -114,6 +150,10 @@ class EdpSolarInstantPowerInjectedSensor(EdpSolarBaseSensor):
         super().__init__(api, entry_id)
 
     @property
+    def device_info(self):
+        return self._grid_meter_device_info()
+
+    @property
     def native_value(self):
         return self.api.get_values().get("instant_power_injected")
 
@@ -135,6 +175,10 @@ class EdpSolarInstantPowerFromGridSensor(EdpSolarBaseSensor):
 
     def __init__(self, api, entry_id):
         super().__init__(api, entry_id)
+
+    @property
+    def device_info(self):
+        return self._grid_meter_device_info()
 
     @property
     def native_value(self):
@@ -239,6 +283,10 @@ class EdpSolarEnergyFromGrid(EdpSolarEnergyBaseSensor):
     def __init__(self, api, entry_id):
         super().__init__(api, entry_id, "energy_from_grid", "energy_from_grid")
 
+    @property
+    def device_info(self):
+        return self._grid_meter_device_info()
+
 class EdpSolarEnergyInjected(EdpSolarEnergyBaseSensor):
     _attr_name = "Energy Injected"
     _attr_icon = "mdi:transmission-tower-export"
@@ -246,6 +294,10 @@ class EdpSolarEnergyInjected(EdpSolarEnergyBaseSensor):
 
     def __init__(self, api, entry_id):
         super().__init__(api, entry_id, "energy_injected", "energy_injected")
+
+    @property
+    def device_info(self):
+        return self._grid_meter_device_info()
 
 class EdpSolarEnergyProduced(EdpSolarEnergyBaseSensor):
     _attr_name = "Energy Produced"
@@ -255,6 +307,10 @@ class EdpSolarEnergyProduced(EdpSolarEnergyBaseSensor):
     def __init__(self, api, entry_id):
         super().__init__(api, entry_id, "energy_produced", "energy_produced")
 
+    @property
+    def device_info(self):
+        return self._production_meter_device_info()
+
 class EdpSolarProductionMeterStatusSensor(EdpSolarBaseSensor):
     _attr_name = "Production Meter Status"
     _attr_icon = "mdi:solar-panel-large"
@@ -263,6 +319,10 @@ class EdpSolarProductionMeterStatusSensor(EdpSolarBaseSensor):
 
     def __init__(self, api, entry_id):
         super().__init__(api, entry_id)
+
+    @property
+    def device_info(self):
+        return self._production_meter_device_info()
 
     @property
     def native_value(self):
@@ -295,6 +355,10 @@ class EdpSolarGridMeterStatusSensor(EdpSolarBaseSensor):
 
     def __init__(self, api, entry_id):
         super().__init__(api, entry_id)
+
+    @property
+    def device_info(self):
+        return self._grid_meter_device_info()
 
     @property
     def native_value(self):

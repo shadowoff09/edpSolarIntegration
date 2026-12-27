@@ -40,6 +40,37 @@ class EdpSolarBaseBinarySensor(BinarySensorEntity):
     def should_poll(self):
         return False
 
+    def _get_meter_device(self, device_type):
+        values = self.api.get_values()
+        for dev in values.get("available_devices", {}).values():
+            if dev.get("device_type") == device_type:
+                return dev
+        return None
+
+    def _production_meter_device_info(self):
+        dev = self._get_meter_device(DeviceConfig.PRODUCTION.name)
+        serial = dev.get("serialNumber") if dev else None
+        return {
+            "identifiers": {(DOMAIN, f"{self._entry_id}_production")},
+            "name": "EDP Solar Production Meter",
+            "manufacturer": "EDP",
+            "model": "EDP Solar Production Meter",
+            "serial_number": serial,
+            "via_device": (DOMAIN, self._entry_id),
+        }
+
+    def _grid_meter_device_info(self):
+        dev = self._get_meter_device(DeviceConfig.GRID.name)
+        serial = dev.get("serialNumber") if dev else None
+        return {
+            "identifiers": {(DOMAIN, f"{self._entry_id}_grid")},
+            "name": "EDP Solar Grid Meter",
+            "manufacturer": "EDP",
+            "model": "EDP Solar Grid Meter",
+            "serial_number": serial,
+            "via_device": (DOMAIN, self._entry_id),
+        }
+
     @property
     def device_info(self):
         return {
@@ -58,6 +89,10 @@ class EdpSolarProductionMeterConnectivityBinarySensor(EdpSolarBaseBinarySensor):
 
     def __init__(self, api, entry_id):
         super().__init__(api, entry_id)
+
+    @property
+    def device_info(self):
+        return self._production_meter_device_info()
 
     @property
     def is_on(self):
@@ -88,6 +123,10 @@ class EdpSolarGridMeterConnectivityBinarySensor(EdpSolarBaseBinarySensor):
 
     def __init__(self, api, entry_id):
         super().__init__(api, entry_id)
+
+    @property
+    def device_info(self):
+        return self._grid_meter_device_info()
 
     @property
     def is_on(self):

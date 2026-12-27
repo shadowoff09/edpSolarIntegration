@@ -1,10 +1,16 @@
 import sys
 from unittest.mock import MagicMock
 
-class MockSensorEntity:
+class MockEntity:
     pass
 
-class MockBinarySensorEntity:
+class MockSensorEntity(MockEntity):
+    pass
+
+class MockBinarySensorEntity(MockEntity):
+    pass
+
+class MockRestoreEntity(MockEntity):
     pass
 
 # Mock homeassistant and AWS dependencies before importing custom_components
@@ -17,6 +23,7 @@ for mod_name in [
     "homeassistant.helpers",
     "homeassistant.helpers.dispatcher",
     "homeassistant.helpers.entity",
+    "homeassistant.helpers.restore_state",
     "homeassistant.config_entries",
     "homeassistant.core",
     "homeassistant.exceptions",
@@ -34,6 +41,7 @@ for mod_name in [
 
 sys.modules["homeassistant.components.sensor"].SensorEntity = MockSensorEntity
 sys.modules["homeassistant.components.binary_sensor"].BinarySensorEntity = MockBinarySensorEntity
+sys.modules["homeassistant.helpers.restore_state"].RestoreEntity = MockRestoreEntity
 
 import unittest
 from custom_components.edp_solar.devices_enum import DeviceConfig
@@ -96,6 +104,22 @@ class TestMeterStatusSensors(unittest.TestCase):
         self.assertFalse(binary_sensor.is_on)
         self.assertEqual(binary_sensor.extra_state_attributes.get("status"), "offline")
         self.assertEqual(binary_sensor.extra_state_attributes.get("device_local_id"), "grid_01")
+
+    def test_production_device_info(self):
+        sensor = EdpSolarProductionMeterStatusSensor(self.api, self.entry_id)
+        dev_info = sensor.device_info
+        self.assertEqual(dev_info.get("identifiers"), {("edp_solar", f"{self.entry_id}_production")})
+        self.assertEqual(dev_info.get("name"), "EDP Solar Production Meter")
+        self.assertEqual(dev_info.get("serial_number"), "SN_PROD")
+        self.assertEqual(dev_info.get("via_device"), ("edp_solar", self.entry_id))
+
+    def test_grid_device_info(self):
+        sensor = EdpSolarGridMeterStatusSensor(self.api, self.entry_id)
+        dev_info = sensor.device_info
+        self.assertEqual(dev_info.get("identifiers"), {("edp_solar", f"{self.entry_id}_grid")})
+        self.assertEqual(dev_info.get("name"), "EDP Solar Grid Meter")
+        self.assertEqual(dev_info.get("serial_number"), "SN_GRID")
+        self.assertEqual(dev_info.get("via_device"), ("edp_solar", self.entry_id))
 
 if __name__ == "__main__":
     unittest.main()
